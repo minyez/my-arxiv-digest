@@ -353,6 +353,63 @@ class RenderTests(unittest.TestCase):
         self.assertIn("1 篇", ad.build_subject("2026-11-03", selected, cfg))
 
 
+class ShareTests(unittest.TestCase):
+    def test_author_count_and_update_date(self):
+        names = ["A. Example", "B. Li", "C. Baker", "D. García"]
+        for count, expected in [
+            (1, "A. Example"),
+            (2, "A. Example, B. Li"),
+            (3, "A. Example, B. Li, C. Baker"),
+            (4, "A. Example, et al."),
+        ]:
+            with self.subTest(authors=count):
+                paper = make_paper("2611.00001", r"An $\alpha$ test", authors=names[:count])
+                paper.update(updated="2026-12-02T09:10:11Z", reason="Private note", tldr="My notes")
+                self.assertEqual(
+                    ad.share_text(paper),
+                    f"{expected}\nAn α test\n2026-12-02\nhttps://arxiv.org/abs/2611.00001",
+                )
+
+    def test_missing_update_uses_publication_date(self):
+        paper = make_paper("2611.00001", "Sample")
+        paper.update(authors=[], updated="", links={})
+        self.assertEqual(ad.share_text(paper), "Sample\n2026-11-03\nhttps://arxiv.org/abs/2611.00001")
+
+    def test_share_controls_are_localized_and_escape_each_paper(self):
+        cfg = make_cfg()
+        papers = [
+            make_paper("2611.00001", "A & B", authors=["O'Neil"]),
+            make_paper("2611.00002", "Title </div><script>bad()</script>"),
+        ]
+        for paper in papers:
+            paper["topic"] = "Topic A"
+        for language, label, copied in [("en", "Share", "Copied"), ("zh", "分享", "已复制")]:
+            with self.subTest(language=language):
+                cfg["digest"]["language"] = language
+                page = ad.render_html("2026-12-02", papers, cfg, {}, "now")
+                self.assertEqual(page.count('>HTML</a><details class="share">'), 2)
+                self.assertEqual(page.count(f'data-copied="{copied}">{label}</summary>'), 2)
+                self.assertEqual(page.count("navigator.clipboard.writeText"), 1)
+                self.assertIn('class="citation">O&#x27;Neil\nA &amp; B\n', page)
+                self.assertIn('class="citation">A. Author\nTitle &lt;/div&gt;', page)
+                self.assertNotIn("<script>bad()", page)
+
+    def test_email_keeps_selectable_citation_without_browser_script(self):
+        cfg = make_cfg()
+        paper = make_paper("2611.00001", "Example")
+        paper["topic"] = "Topic A"
+        args = mock.Mock(force=False, dry_run=False, to=None)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ad, "send_email") as send:
+            cfg["digest"]["state_dir"] = tmp
+            out = Path(tmp) / "2026-12-02"
+            ad._send_selected(cfg, out.name, out, [paper], args)
+            local = (out / "digest.html").read_text(encoding="utf-8")
+            email = send.call_args.args[3]
+        self.assertIn("navigator.clipboard.writeText", local)
+        self.assertNotIn("<script", email)
+        self.assertIn(ad.share_text(paper), email)
+
+
 class RevisionTests(unittest.TestCase):
     def test_revision_subject_and_count(self):
         cfg = make_cfg()

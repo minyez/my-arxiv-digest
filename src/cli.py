@@ -1616,7 +1616,14 @@ body { margin:0; padding:0; background:#f4f6f8; color:#1f2933;
 .tldr { margin:8px 0; font-size:13.5px; color:#243b53; font-weight:500; line-height:1.6; }
 .abstract { margin:8px 0 10px; font-size:13px; color:#3e4c59; line-height:1.65; }
 .links { font-size:12.5px; }
-.links a { color:#2f6f8f; text-decoration:none; margin-right:14px; }
+.links a, .share summary { color:#2f6f8f; text-decoration:none; margin-right:14px; }
+.share, .share summary { display:inline; }
+.share summary { cursor:pointer; list-style:none; }
+.share summary::-webkit-details-marker { display:none; }
+.links a:hover, .share summary:hover { text-decoration:underline; }
+.citation { margin-top:10px; padding:10px 12px; background:#f4f6f8; border-radius:6px;
+            white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55;
+            -webkit-user-select:all; user-select:all; }
 .footer { margin-top:26px; padding-top:14px; border-top:1px solid #d9e2ec;
           font-size:11.5px; color:#829ab1; line-height:1.7; }
 .empty { background:#fff; border:1px dashed #bcccdc; border-radius:12px; padding:26px;
@@ -1628,6 +1635,44 @@ body { margin:0; padding:0; background:#f4f6f8; color:#1f2933;
   .paper { padding:14px; }
 }
 """
+
+
+def share_text(item: dict) -> str:
+    """Format a plain-text reference without the digest's private annotations."""
+    authors = [name for name in map(clean_text, item.get("authors", [])) if name]
+    byline = f"{authors[0]}, et al." if len(authors) > 3 else ", ".join(authors)
+    title = clean_text(latex_to_text(item["title"]))
+    date = (item.get("updated") or item.get("published") or "")[:10]
+    url = item.get("links", {}).get("abs")
+    if not url and item.get("id"):
+        url = f"https://arxiv.org/abs/{item['id']}"
+    return "\n".join(line for line in (byline, title, date, url) if line)
+
+
+# In mail and without JavaScript, the same disclosure shows selectable text.
+SHARE_SCRIPT = """<script>
+for (const share of document.querySelectorAll(".share")) {
+  const trigger = share.querySelector("summary");
+  const citation = share.querySelector(".citation");
+  const label = trigger.textContent;
+  let timer;
+  trigger.addEventListener("click", async event => {
+    if (share.open) return;
+    event.preventDefault();
+    clearTimeout(timer);
+    trigger.textContent = label;
+    try {
+      await navigator.clipboard.writeText(citation.textContent);
+    } catch {
+      share.open = true;
+      window.getSelection()?.selectAllChildren(citation);
+      return;
+    }
+    trigger.textContent = trigger.dataset.copied;
+    timer = setTimeout(() => { trigger.textContent = label; }, 1800);
+  });
+}
+</script>"""
 
 
 def _paper_html(item: dict, en: bool) -> str:
@@ -1664,6 +1709,13 @@ def _paper_html(item: dict, en: bool) -> str:
         for key, label in (("abs", "Abstract" if en else "摘要"), ("pdf", "PDF"), ("html", "HTML"))
         if links.get(key)
     )
+    share_label, copied = ("Share", "Copied") if en else ("分享", "已复制")
+    share = (
+        '<details class="share">'
+        f'<summary aria-live="polite" data-copied="{copied}">{share_label}</summary>'
+        f'<div class="citation">{html_escape(share_text(item))}</div>'
+        '</details>'
+    )
     return f"""
     <div class="paper">
       <h3><a href="{html_escape(links.get('abs', ''))}" target="_blank" rel="noopener notrack">{html_escape(latex_to_text(item['title']))}</a></h3>
@@ -1671,7 +1723,7 @@ def _paper_html(item: dict, en: bool) -> str:
       {reason}
       {tldr}
       {abstract_html}
-      <div class="links">{link_html}</div>
+      <div class="links">{link_html}{share}</div>
     </div>"""
 
 
@@ -1729,6 +1781,7 @@ def render_html(issue_date: str, selected: list[dict], cfg: dict, stats: dict, g
     {hint}
   </div>
 </div>
+{SHARE_SCRIPT if selected else ""}
 </body>
 </html>
 """
@@ -2253,7 +2306,8 @@ def _send_selected(cfg: dict, issue_date: str, out: Path, selected: list[dict], 
             "html": str(out / "digest.html"),
             "text": str(out / "digest.txt"),
         }
-    send_email(cfg, subject, text, page, to_override=to_override)
+    # Keep the clipboard script in the local browser preview only.
+    send_email(cfg, subject, text, page.replace(SHARE_SCRIPT, ""), to_override=to_override)
     state = StateStore(Path(cfg["digest"]["state_dir"]))
     reviewed = read_json(out / "candidates.json", selected) or selected
     state.mark_seen(reviewed, issue_date)

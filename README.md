@@ -30,6 +30,10 @@ arxiv-digest run --dry-run
 
 This fetches papers and writes a preview without contacting SMTP. Open the reported `digest.html` or `digest.txt` and check the matches. The default issue directory is `~/.local/share/my-arxiv-digest/issues/YYYY-MM-DD/`.
 
+In `digest.html`, click **Share** next to **HTML** to copy the authors, title, update date and arXiv link to your clipboard. The citation lists up to three authors in full. For longer lists, it gives the first author followed by “et al.” If arXiv omits the update date, the citation uses the publication date.
+
+In e-mail, **Share** shows the citation for manual copying in clients that support expandable sections. If the browser blocks clipboard access, it selects the citation for you.
+
 ## E-mail and scheduling
 
 Set the SMTP server, verified sender and recipients in `[email]`. The bundled template has an empty recipient list. The first command below stores the SMTP credentials separately, and the second checks their availability without sending mail.
