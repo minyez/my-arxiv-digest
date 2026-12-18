@@ -22,6 +22,8 @@ ln -s "$PWD/src/cli.py" ~/.local/bin/arxiv-digest
 
 If you already have `~/.config/my-arxiv-digest/config.toml`, start with `arxiv-digest status`. For a new installation, run `arxiv-digest init` to copy the [bundled template](src/config.example.toml) to that path. Use the [configuration reference](#configuration-reference) to adjust the topics and arXiv categories in your copy.
 
+By default, the digest is in English if the system language is English and in Chinese otherwise. To choose a language explicitly, set `language = "en"` or `language = "zh"` under `[digest]`. If an older configuration specifies `"zh"`, change it to `"auto"` to follow the system. Run `arxiv-digest status` to check the effective language.
+
 ```bash
 arxiv-digest run --dry-run
 ```
@@ -70,6 +72,7 @@ watch_authors = ["Alice Example | category=astro-ph.EP | coauthor=Bob Example"]
 
 [digest]
 timezone = "UTC"
+language = "en"
 announce_hour = 8
 window_hours = 48
 min_score = 4
@@ -108,7 +111,7 @@ The author rule applies independently of the topic scores. It matches papers by 
 | `timezone` | string | `"Asia/Shanghai"` | Time zone for assigning issue dates and interpreting `announce_hour`. |
 | `announce_hour` | integer | `10` | Hour from 0 to 23 at which the issue date advances. Before this hour, an undated run uses yesterday's date. |
 | `window_hours` | integer | `36` | Hours to look back, from 1 to 336. The template uses `72`. Use `--hours` to override it for one collection. |
-| `language` | string | `"zh"` | Choose `"zh"` or `"en"` for the match explanations in regular topics. The surrounding digest text and followed-author explanations stay in Chinese. |
+| `language` | string | `"auto"` | Set `"en"` or `"zh"` for the digest, candidate list and test e-mail. With [automatic detection](docs/configuration.md#digest-language), an English system selects English and all other systems select Chinese. |
 | `min_score` | number | `3` | Minimum weighted score for a topic that omits its own threshold. |
 | `max_candidates` | integer | `100` | Limit on matches retained in `candidates.json` after filtering out previously reviewed papers. The template uses `1000`. |
 | `max_papers` | integer | `15` | Maximum number of papers in the automatic selection across all topics. The template uses `1000`. |
@@ -144,7 +147,7 @@ Define at least one `[[topics]]` block. When a paper qualifies for several topic
 
 | Field | Type | If omitted | Effect |
 |---|---|---|---|
-| `name` | string | Required | Unique section heading and topic identifier in `selected.json`. Reserve `follow.topic_name` for followed authors. |
+| `name` | string | Required | Unique topic identifier in `selected.json`. The digest uses it as the section heading and translates the built-in headings for English readers. Reserve `follow.topic_name` for followed authors. |
 | `description` | string | Empty | Text shown in the candidate list and e-mail. It has no effect on scoring. |
 | `keywords` | string or array of strings | Required | At least one term. Each matching entry scores 4 points in the title or 1 point in the abstract alone. |
 | `exclude` | array of strings | `[]` | A match excludes the paper from this topic before scoring. Other topics and global author rules still apply. |
@@ -171,8 +174,8 @@ The following fields belong in `[follow]`.
 | Field | Type | If omitted | Effect |
 |---|---|---|---|
 | `file` | path | `~/.config/my-arxiv-digest/authors.txt` | One author rule per line. A missing file contributes no rules. |
-| `topic_name` | string | `"关注作者"` | Section for papers by followed authors that meet no regular topic threshold. |
-| `description` | string | `"关注作者的新论文；不要求关键词命中，优先展示。"` | Text displayed under this section heading. |
+| `topic_name` | string | `"关注作者"` | Section for papers by followed authors that meet no regular topic threshold. The default heading appears as “Followed authors” in English. |
+| `description` | string | In the digest language | Text under this heading explaining why the digest includes papers without keyword matches. A custom description appears as written. |
 | `min_score` | number | `5.0` | Score assigned to papers in this section. Raising it changes their ranking score without excluding them. |
 | `max_per_topic` | integer | `5` | Number of followed papers given priority across all topics. The same limit applies again to the remaining queue for `topic_name`. The template uses `1000`. |
 | `author_cache_days` | integer | `1` | Days to reuse the result of an arXiv author-page lookup. Set `0` to refresh on every collection. |
@@ -192,7 +195,7 @@ A followed paper that qualifies for a regular topic stays in that topic. It gets
 | `ssl` | boolean | `false` | Use TLS from the start of the connection. When true, this takes precedence over `starttls`. |
 | `from` | string | `"arXiv Digest <digest@example.org>"` | Replace the placeholder with your verified sender address, optionally including a display name. |
 | `to` | array of strings or string | `[]` | Recipient addresses. A single string may contain comma-separated addresses. A nonempty `--to` overrides this list for one command. |
-| `subject_prefix` | string | `"arXiv 日报"` | Text before the issue date and paper count in the subject. |
+| `subject_prefix` | string | `"arXiv Digest"` or `"arXiv 日报"` | Text before the issue date and paper count. The default follows the digest language, including the `"arXiv 日报"` value in older templates. |
 | `username_env` | string | `"MAILJET_API_KEY"` | Name of the variable holding the SMTP username. |
 | `password_env` | string | `"MAILJET_SECRET_KEY"` | Name of the variable holding the SMTP password. |
 | `env_file` | path | `~/.config/my-arxiv-digest/env` | File of `KEY=value` pairs written by `setup-email` with mode 600. |

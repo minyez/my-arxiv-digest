@@ -8,6 +8,7 @@ import datetime as dt
 import getpass
 import html as html_mod
 import json
+import locale
 import os
 import plistlib
 import random
@@ -26,6 +27,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from functools import cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -195,11 +197,39 @@ def parse_hhmm(value: str) -> tuple[int, int]:
 # --------------------------------------------------------------------------- configuration
 
 
+def system_language() -> str:
+    """Use the primary interface language, including in a launchd job without LANG."""
+    language = ""
+    if sys.platform == "darwin":
+        try:
+            result = subprocess.run(
+                ["/usr/bin/defaults", "read", "-g", "AppleLanguages"],
+                capture_output=True, text=True, timeout=2, check=True,
+            )
+            first = re.match(r'\s*\(\s*"?([\w-]+)', result.stdout)
+            if first:
+                language = first.group(1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if not language:
+        for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+            language = os.environ.get(key, "").split(":", 1)[0].strip()
+            if language:
+                break
+    if not language:
+        try:
+            language = locale.getlocale(getattr(locale, "LC_MESSAGES", locale.LC_CTYPE))[0] or ""
+        except (ValueError, locale.Error):
+            return "zh"
+    code = re.split(r"[-_.@]", language, maxsplit=1)[0].lower()
+    return "en" if code in ("en", "english") else "zh"
+
+
 def default_config() -> dict:
     return {
         "digest": {
             "timezone": "Asia/Shanghai",
-            "language": "zh",
+            "language": "auto",
             "window_hours": 36,
             "announce_hour": 10,
             "max_papers": 15,
@@ -376,8 +406,10 @@ def load_config(path: str | None = None) -> tuple[dict, Path]:
     digest["min_score"] = float(digest["min_score"])
     digest["output_dir"] = str(Path(digest["output_dir"]).expanduser())
     digest["state_dir"] = str(Path(digest["state_dir"]).expanduser())
-    if digest["language"] not in ("zh", "en"):
-        raise DigestError("digest.language must be 'zh' or 'en'")
+    if digest["language"] == "auto":
+        digest["language"] = system_language()
+    elif digest["language"] not in ("zh", "en"):
+        raise DigestError("digest.language must be 'auto', 'zh' or 'en'")
     if not 1 <= digest["window_hours"] <= 24 * 14:
         raise DigestError("digest.window_hours must be between 1 and 336")
 
@@ -1226,30 +1258,48 @@ def cap_candidates(matched: list[dict], cfg: dict) -> list[dict]:
 # --------------------------------------------------------------------------- selection
 
 
-def _reason(paper: dict, topic: dict, cfg: dict) -> str:
+@cache
+def _english_topic_labels() -> dict[str, str]:
+    with CLI_PATH.with_name("topics.en.toml").open("rb") as handle:
+        return tomllib.load(handle)
+
+
+def _topic_text(value: str | None, cfg: dict) -> str:
+    """Localize stock labels for display, keeping topic IDs stable in saved issues."""
+    text = clean_text(value)
+    if cfg["digest"]["language"] == "en":
+        return _english_topic_labels().get(text, text)
+    return text
+
+
+def _followed_reason(names: list[str], en: bool) -> str:
+    if en:
+        label = "Followed author" if len(names) == 1 else "Followed authors"
+        return f"{label}: " + ", ".join(names)
+    return "关注作者：" + "、".join(names)
+
+
+def _reason(paper: dict, topic: dict, cfg: dict, language: str | None = None) -> str:
+    en = (language or cfg["digest"]["language"]) == "en"
     hits = []
     for match in paper.get("topic_matches", []):
         if match["topic"] == topic["name"]:
             hits.extend(match["hits"])
     hits = list(dict.fromkeys(hits))[:4]
     followed = paper.get("followed_authors") or []
-    follow_topic = cfg["follow"]["topic_name"]
-    if topic["name"] == follow_topic:
+    if topic["name"] == cfg["follow"]["topic_name"]:
         names = followed or [hit.split(":", 1)[-1] for hit in hits]
-        return "关注作者：" + "、".join(names)
-    if cfg["digest"]["language"] == "zh":
-        text = "关键词命中：" + "、".join(hits) if hits else "主题相关"
-        if followed:
-            text += "；关注作者：" + "、".join(followed[:2])
-        if paper.get("primary_category"):
-            text += f"；主分类 {paper['primary_category']}"
-        return text
-    text = "Matched: " + ", ".join(hits) if hits else "Topic match"
+        return _followed_reason(names, en)
+    if en:
+        match = "Matched: " + ", ".join(hits) if hits else "Topic match"
+    else:
+        match = "关键词命中：" + "、".join(hits) if hits else "主题相关"
+    parts = [match]
     if followed:
-        text += "; followed author: " + ", ".join(followed[:2])
+        parts.append(_followed_reason(followed[:2], en))
     if paper.get("primary_category"):
-        text += f"; primary category {paper['primary_category']}"
-    return text
+        parts.append(("Primary category: " if en else "主分类 ") + paper["primary_category"])
+    return (" · " if en else "；").join(parts)
 
 
 def _selection_entry(paper: dict, topic: dict, cfg: dict) -> dict:
@@ -1320,6 +1370,8 @@ def validate_selection(data, matched: list[dict], cfg: dict, source: Path) -> li
     by_id = {paper["id"]: paper for paper in matched}
     topics_by_name = {topic["name"]: topic for topic in cfg["topics"]}
     topics_by_name[cfg["follow"]["topic_name"]] = follow_topic_spec(cfg)
+    automatic = isinstance(data, dict) and data.get("mode") == "auto"
+    other_language = "zh" if cfg["digest"]["language"] == "en" else "en"
     entries = data.get("papers") if isinstance(data, dict) else data
     if not isinstance(entries, list):
         raise DigestError(f"{source}: expected a 'papers' list")
@@ -1346,12 +1398,20 @@ def validate_selection(data, matched: list[dict], cfg: dict, source: Path) -> li
             continue
         topic_name = clean_text(item.get("topic")) or paper.get("best_topic")
         topic = topics_by_name.get(topic_name)
+        if topic is None and topic_name:
+            # An edit may use the English heading from a previous candidates.md.
+            labels = _english_topic_labels()
+            topic = next((t for name, t in topics_by_name.items() if labels.get(name) == topic_name), None)
         if topic is None:
             raise DigestError(f"{source}: unknown topic {topic_name!r}")
+        # An automatic selection can contain hand edits. Refresh only generated reasons.
+        reason = clean_text(item.get("reason"))
+        if not reason or (automatic and reason == _reason(paper, topic, cfg, other_language)):
+            reason = _reason(paper, topic, cfg)
         result.append({
             **paper,
-            "topic": topic_name,
-            "reason": clean_text(item.get("reason")) or _reason(paper, topic, cfg),
+            "topic": topic["name"],
+            "reason": reason,
             "tldr": clean_text(item.get("tldr")),
         })
     if unknown:
@@ -1398,47 +1458,102 @@ def revised_count(selected: list[dict]) -> int:
     return sum(1 for item in selected if item.get("revised"))
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
+def _digest_title(cfg: dict) -> str:
+    return "arXiv Digest" if cfg["digest"]["language"] == "en" else "arXiv 日报"
+
+
+def _subject_prefix(cfg: dict) -> str:
+    prefix = clean_text(cfg["email"].get("subject_prefix"))
+    # Earlier versions of init wrote the Chinese default into every configuration.
+    return _digest_title(cfg) if not prefix or prefix == "arXiv 日报" else prefix
+
+
 def build_subject(issue_date: str, selected: list[dict], cfg: dict) -> str:
-    prefix = clean_text(cfg["email"].get("subject_prefix")) or "arXiv digest"
-    if selected:
-        revisions = revised_count(selected)
+    prefix = f"{_subject_prefix(cfg)} {issue_date} · "
+    revisions = revised_count(selected)
+    if cfg["digest"]["language"] == "en":
+        if not selected:
+            return prefix + "No matching submissions today"
         if revisions:
-            return f"{prefix} {issue_date} · {len(selected)} 篇相关论文（{revisions} 篇修订）"
-        return f"{prefix} {issue_date} · {len(selected)} 篇相关新投稿"
-    return f"{prefix} {issue_date} · 今日无相关新投稿"
+            return prefix + f"{_count(len(selected), 'matching paper')} ({_count(revisions, 'revision')})"
+        return prefix + _count(len(selected), "matching new submission")
+    if selected:
+        if revisions:
+            return prefix + f"{len(selected)} 篇相关论文（{revisions} 篇修订）"
+        return prefix + f"{len(selected)} 篇相关新投稿"
+    return prefix + "今日无相关新投稿"
 
 
-def render_text(issue_date: str, selected: list[dict], cfg: dict, stats: dict, generated_at: str) -> str:
+def _digest_intro(selected: list[dict], stats: dict, en: bool) -> str:
     fetched = int(stats.get("fetched", 0))
     revision_total = int(stats.get("revisions", 0))
     new_count = max(0, fetched - revision_total)
     revisions = revised_count(selected)
+    if en:
+        source = _count(new_count, "new submission")
+        if revision_total:
+            source += " and " + _count(revision_total, "revision")
+        intro = f"Scanned {source}. Found {_count(len(selected), 'matching paper')}"
+        if revisions:
+            intro += ", including " + _count(revisions, "revision")
+        return intro + "."
     source = f"扫描 {new_count} 篇新投稿"
     if revision_total:
         source += f"和 {revision_total} 篇修订"
     intro = f"{source}，筛出 {len(selected)} 篇相关论文"
     if revisions:
         intro += f"（其中 {revisions} 篇为修订版）"
+    return intro + "。"
+
+
+def _rss_note(en: bool) -> str:
+    if en:
+        return ("The arXiv API returned an error, so the digest used RSS. "
+                "An empty feed may mean the announcement is delayed.")
+    return "注意：arXiv API 今天返回错误，已回退到 RSS 列表；如果 RSS 也为空，可能是公告延迟。"
+
+
+def _empty_message(en: bool) -> tuple[str, str]:
+    if en:
+        return ("No submissions matched your topics today.",
+                "If this continues, check categories and keywords in config.toml.")
+    return ("今天没有命中当前研究主题的新投稿。",
+            "如果连续多日为空，请检查 config.toml 中的 categories 和 keywords。")
+
+
+def _topic_heading(topic: dict, count: int, cfg: dict) -> str:
+    name = _topic_text(topic["name"], cfg)
+    if cfg["digest"]["language"] == "en":
+        return f"{name} ({_count(count, 'paper')})"
+    return f"{name}（{count} 篇）"
+
+
+def _footer(cfg: dict, generated_at: str) -> tuple[str, str]:
+    path = cfg.get("_config_path", "(unknown)")
+    if cfg["digest"]["language"] == "en":
+        return f"Generated by my-arxiv-digest at {generated_at}", f"Configuration file: {path}"
+    return f"由 my-arxiv-digest 生成于 {generated_at}", f"配置文件：{path}"
+
+
+def render_text(issue_date: str, selected: list[dict], cfg: dict, stats: dict, generated_at: str) -> str:
+    en = cfg["digest"]["language"] == "en"
     lines = [
-        f"arXiv 日报 · {issue_date}",
+        f"{_digest_title(cfg)} · {issue_date}",
         "=" * 46,
-        f"{intro}。",
+        _digest_intro(selected, stats, en),
         "",
     ]
     if stats.get("api_error"):
-        lines.extend([
-            "注意：arXiv API 今天返回错误，已回退到 RSS 列表；如果 RSS 也为空，可能是公告延迟。",
-            "",
-        ])
+        lines.extend([_rss_note(en), ""])
     if not selected:
-        lines.extend([
-            "今天没有命中当前研究主题的新投稿。",
-            "如果连续多日为空，请检查 config.toml 中的 categories 和 keywords。",
-            "",
-        ])
+        lines.extend([*_empty_message(en), ""])
     for topic, items in select_by_topic(selected, cfg):
-        lines.extend([f"## {topic['name']}（{len(items)} 篇）", ""])
-        description = clean_text(topic.get("description"))
+        lines.extend([f"## {_topic_heading(topic, len(items), cfg)}", ""])
+        description = _topic_text(topic.get("description"), cfg)
         if description:
             lines.extend([description, ""])
         for index, item in enumerate(items, 1):
@@ -1446,7 +1561,7 @@ def render_text(issue_date: str, selected: list[dict], cfg: dict, stats: dict, g
             author_text = ", ".join(authors[:5]) + (" et al." if len(authors) > 5 else "")
             prefix = "★ " if item.get("followed") else ""
             if item.get("revised"):
-                prefix += "[修订] "
+                prefix += "[Revised] " if en else "[修订] "
             lines.append(f"{index}. {prefix}{latex_to_text(item['title'])}")
             if author_text:
                 lines.append(f"   {author_text}")
@@ -1454,9 +1569,9 @@ def render_text(issue_date: str, selected: list[dict], cfg: dict, stats: dict, g
                 f"   {item.get('primary_category') or 'arXiv'} · {item.get('published', '')[:10]} · {item['links']['abs']}"
             )
             if item.get("reason"):
-                lines.append(f"   相关：{item['reason']}")
+                lines.append(f"   {item['reason']}" if en else f"   相关：{item['reason']}")
             if item.get("tldr"):
-                lines.append(f"   一句话：{item['tldr']}")
+                lines.append(f"   Summary: {item['tldr']}" if en else f"   一句话：{item['tldr']}")
             abstract = truncate(latex_to_text(item.get("abstract", "")), 520)
             if abstract:
                 wrapped = textwrap.fill(
@@ -1466,8 +1581,8 @@ def render_text(issue_date: str, selected: list[dict], cfg: dict, stats: dict, g
             lines.append("")
     lines.extend([
         "—",
-        f"由 my-arxiv-digest 生成于 {generated_at}",
-        f"配置文件：{cfg.get('_config_path', '(unknown)')}",
+        *_footer(cfg, generated_at),
+        "To change topics, edit the configuration and run arxiv-digest collect." if en else
         "回复或修改配置即可调整主题；命令：arxiv-digest collect / render / send",
     ])
     return "\n".join(lines).rstrip() + "\n"
@@ -1515,20 +1630,22 @@ body { margin:0; padding:0; background:#f4f6f8; color:#1f2933;
 """
 
 
-def _paper_html(item: dict) -> str:
+def _paper_html(item: dict, en: bool) -> str:
     authors = item.get("authors", [])
     author_text = ", ".join(authors[:5]) + (" et al." if len(authors) > 5 else "")
     meta_parts = [
         item.get("primary_category") or "arXiv",
         (item.get("published") or "")[:10],
     ]
+    revised = "Revised" if en else "修订"
+    followed = "Followed author" if en else "关注作者"
     if item.get("score") is not None:
-        meta_parts.append(f"匹配度 {item['score']:g}")
+        meta_parts.append(f"{'Score' if en else '匹配度'} {item['score']:g}")
     if item.get("revised") and item.get("updated"):
-        meta_parts.append(f"修订 {item['updated'][:10]}")
+        meta_parts.append(f"{revised} {item['updated'][:10]}")
     meta = " · ".join(part for part in meta_parts if part)
-    follow_badge = '<span class="follow">★ 关注作者</span>' if item.get("followed") else ""
-    revised_badge = '<span class="revised">修订</span>' if item.get("revised") else ""
+    follow_badge = f'<span class="follow">★ {followed}</span>' if item.get("followed") else ""
+    revised_badge = f'<span class="revised">{revised}</span>' if item.get("revised") else ""
     reason = (
         f'<div class="reason">{html_escape(item["reason"])}</div>'
         if item.get("reason")
@@ -1544,7 +1661,7 @@ def _paper_html(item: dict) -> str:
     links = item.get("links", {})
     link_html = "".join(
         f'<a href="{html_escape(links[key])}" target="_blank" rel="noopener notrack">{label}</a>'
-        for key, label in (("abs", "摘要"), ("pdf", "PDF"), ("html", "HTML"))
+        for key, label in (("abs", "Abstract" if en else "摘要"), ("pdf", "PDF"), ("html", "HTML"))
         if links.get(key)
     )
     return f"""
@@ -1559,61 +1676,57 @@ def _paper_html(item: dict) -> str:
 
 
 def render_html(issue_date: str, selected: list[dict], cfg: dict, stats: dict, generated_at: str) -> str:
-    fetched = int(stats.get("fetched", 0))
-    revision_total = int(stats.get("revisions", 0))
-    new_count = max(0, fetched - revision_total)
-    revisions = revised_count(selected)
-    source = f"扫描 {new_count} 篇新投稿"
-    if revision_total:
-        source += f"和 {revision_total} 篇修订"
-    intro = f"{source}，筛出 {len(selected)} 篇与你的研究主题相关的论文"
-    if revisions:
-        intro += f"，其中 {revisions} 篇为修订版"
+    en = cfg["digest"]["language"] == "en"
     api_note = ""
     if stats.get("api_error"):
         api_note = (
             '<p style="background:#fff4e5;color:#8a4b08;border-radius:8px;'
             'padding:10px 12px;font-size:13px;">'
-            "注意：arXiv API 今天返回错误，已回退到 RSS 列表；如果 RSS 也为空，可能是公告延迟。"
+            f"{_rss_note(en)}"
             "</p>"
         )
     groups = select_by_topic(selected, cfg)
     body = []
     if not selected:
-        body.append(
-            '<div class="empty">今天没有命中当前研究主题的新投稿。<br>'
-            "如果连续多日为空，请检查 config.toml 中的 categories 和 keywords。</div>"
-        )
+        body.append('<div class="empty">' + "<br>".join(_empty_message(en)) + "</div>")
     for topic, items in groups:
-        description = clean_text(topic.get("description"))
-        body.append(f'<div class="topic"><h2>{html_escape(topic["name"])}（{len(items)} 篇）</h2>')
+        description = _topic_text(topic.get("description"), cfg)
+        heading = _topic_heading(topic, len(items), cfg)
+        body.append(f'<div class="topic"><h2>{html_escape(heading)}</h2>')
         if description:
             body.append(f"<p>{html_escape(description)}</p>")
         body.append("</div>")
-        body.extend(_paper_html(item) for item in items)
+        body.extend(_paper_html(item, en) for item in items)
     body_html = "\n".join(body)
+    topics = (", " if en else "、").join(_topic_text(t["name"], cfg) for t in cfg["topics"])
+    generated, config = _footer(cfg, generated_at)
+    hint = (
+        "To change topics, edit the configuration and run <code>arxiv-digest collect</code>. "
+        "To run the digest manually, use <code>arxiv-digest run</code>." if en else
+        "调整主题：编辑配置后运行 <code>arxiv-digest collect</code>；手动复跑：<code>arxiv-digest run</code>。"
+    )
     return f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="{'en' if en else 'zh-CN'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>arXiv 日报 · {html_escape(issue_date)}</title>
+<title>{_digest_title(cfg)} · {html_escape(issue_date)}</title>
 <style>{CSS}</style>
 </head>
 <body>
 <div class="wrap">
   <div class="header">
-    <div class="eyebrow">ArXiv Digest</div>
+    <div class="eyebrow">{_digest_title(cfg)}</div>
     <h1>{html_escape(issue_date)}</h1>
-    <p>{intro}。</p>
+    <p>{_digest_intro(selected, stats, en)}</p>
     {api_note}
   </div>
-  <div class="stats">主题：{html_escape("、".join(topic["name"] for topic in cfg["topics"]))}</div>
+  <div class="stats">{'Topics: ' if en else '主题：'}{html_escape(topics)}</div>
   {body_html}
   <div class="footer">
-    由 my-arxiv-digest 生成于 {html_escape(generated_at)}<br>
-    配置文件：{html_escape(cfg.get("_config_path", "(unknown)"))}<br>
-    调整主题：编辑配置后运行 <code>arxiv-digest collect</code>；手动复跑：<code>arxiv-digest run</code>。
+    {html_escape(generated)}<br>
+    {html_escape(config)}<br>
+    {hint}
   </div>
 </div>
 </body>
@@ -1889,6 +2002,7 @@ def cmd_init(args: argparse.Namespace) -> dict:
     ensure_dirs(cfg)
     print(json.dumps({
         "config": str(config_path),
+        "language": cfg["digest"]["language"],
         "output_dir": cfg["digest"]["output_dir"],
         "state_dir": cfg["digest"]["state_dir"],
         "topics": [topic["name"] for topic in cfg["topics"]],
@@ -1993,47 +2107,59 @@ def cmd_collect(args: argparse.Namespace) -> dict:
 def write_candidates_markdown(
     path: Path, issue_date: str, papers: list[dict], cfg: dict, stats: dict
 ) -> None:
-    lines = [
-        f"# arXiv candidates — {issue_date}",
-        "",
-        f"Window (UTC): {stats.get('window_start')} → {stats.get('window_end')}  ",
-        f"Fetched: {stats.get('fetched')} · candidates: {len(papers)} · "
-        f"total in window: {stats.get('total_available')}",
-        "",
-        "To adjust the automatic selection, edit `selected.json` before running `arxiv-digest render`.",
-        f'Followed authors are marked with ★; papers without keyword hits appear under "{cfg["follow"]["topic_name"]}".',
-        "Format: `{\"papers\": [{\"id\": \"2611.05339\", \"topic\": \"...\", \"reason\": \"...\", \"tldr\": \"...\"}]}`.",
-        "",
-        "## Topics",
-        "",
-    ]
-    follow_count = sum(
-        1 for paper in papers if paper.get("best_topic") == cfg["follow"]["topic_name"]
-    )
-    if follow_count:
-        lines.append(
-            f"- **{cfg['follow']['topic_name']}** ({follow_count}) — "
-            f"{clean_text(cfg['follow'].get('description'))}"
-        )
-    for topic in cfg["topics"]:
+    en = cfg["digest"]["language"] == "en"
+    follow = follow_topic_spec(cfg)
+    follow_name = _topic_text(follow["name"], cfg)
+    window = f"{stats.get('window_start')} → {stats.get('window_end')}"
+    fetched, total = stats.get("fetched"), stats.get("total_available")
+    example = '`{"papers": [{"id": "2611.05339", "topic": "...", "reason": "...", "tldr": "..."}]}`'
+    if en:
+        lines = [
+            f"# arXiv candidates — {issue_date}",
+            "",
+            f"Window (UTC): {window}  ",
+            f"Fetched: {fetched} · candidates: {len(papers)} · total in window: {total}",
+            "",
+            "To adjust the automatic selection, edit `selected.json` before running `arxiv-digest render`.",
+            f'★ marks papers by followed authors. Those outside your topics appear under "{follow_name}".',
+            f"Format: {example}",
+        ]
+    else:
+        lines = [
+            f"# arXiv 候选论文 — {issue_date}",
+            "",
+            f"时间范围（UTC）：{window}  ",
+            f"已获取：{fetched} · 候选论文：{len(papers)} · 时间范围内共 {total} 篇",
+            "",
+            "如需调整自动筛选结果，请先编辑 `selected.json`，再运行 `arxiv-digest render`。",
+            f"★ 表示论文包含你关注的作者。未命中其他主题的论文列在“{follow_name}”下。",
+            f"格式：{example}",
+        ]
+    lines.extend(["", "## Topics" if en else "## 主题", ""])
+    for topic in [follow, *cfg["topics"]]:
         count = sum(1 for paper in papers if paper.get("best_topic") == topic["name"])
-        lines.append(f"- **{topic['name']}** ({count}) — {clean_text(topic.get('description'))}")
+        if topic is follow and not count:
+            continue
+        name = _topic_text(topic["name"], cfg)
+        description = _topic_text(topic.get("description"), cfg)
+        lines.append(f"- **{name}** ({count})" + (f" — {description}" if description else ""))
     lines.extend([
         "",
-        "## Quick index",
+        "## Quick index" if en else "## 索引",
         "",
-        "| # | Score | Topic | arXiv | Title |",
+        "| # | Score | Topic | arXiv | Title |" if en else "| # | 匹配度 | 主题 | arXiv | 标题 |",
         "|---|---|---|---|---|",
     ])
     for index, paper in enumerate(papers, 1):
+        best = _topic_text(paper.get("best_topic"), cfg)
         lines.append(
-            f"| {index} | {paper['score']:g} | {md_escape(paper.get('best_topic'))} | "
+            f"| {index} | {paper['score']:g} | {md_escape(best)} | "
             f"[{paper['id']}]({paper['links']['abs']}) | {'★ ' if paper.get('followed') else ''}{md_escape(latex_to_text(paper['title']))} |"
         )
-    lines.extend(["", "## Papers", ""])
+    lines.extend(["", "## Papers" if en else "## 论文", ""])
     for index, paper in enumerate(papers, 1):
-        matches = "; ".join(
-            f"{match['topic']} [{', '.join(match['hits'][:5])}] ({match['score']:g})"
+        matches = " · ".join(
+            f"{_topic_text(match['topic'], cfg)} [{', '.join(match['hits'][:5])}] ({match['score']:g})"
             for match in paper.get("topic_matches", [])
         )
         authors = ", ".join(paper.get("authors", [])[:8])
@@ -2041,18 +2167,19 @@ def write_candidates_markdown(
             authors += " et al."
         badge = "★ " if paper.get("followed") else ""
         if paper.get("revised"):
-            badge += "[修订] "
-        primary = f"- **Primary**: {paper.get('primary_category')} · published {paper.get('published', '')[:10]}"
+            badge += "[Revised] " if en else "[修订] "
+        primary = f"- **{'Primary category' if en else '主分类'}**: {paper.get('primary_category')}"
+        primary += f" · {'published' if en else '发表'} {paper.get('published', '')[:10]}"
         if paper.get("revised") and paper.get("updated"):
-            primary += f" · revised {paper['updated'][:10]}"
+            primary += f" · {'revised' if en else '修订'} {paper['updated'][:10]}"
         lines.extend([
             f"### {index}. `{paper['id']}` — {badge}{latex_to_text(paper['title'])}",
             "",
-            f"- **Score**: {paper['score']:g}",
-            f"- **Topics**: {matches}",
-            f"- **Authors**: {authors}",
+            f"- **{'Score' if en else '匹配度'}**: {paper['score']:g}",
+            f"- **{'Topics' if en else '主题'}**: {matches}",
+            f"- **{'Authors' if en else '作者'}**: {authors}",
             primary,
-            f"- **Links**: [abs]({paper['links']['abs']}) · [PDF]({paper['links']['pdf']})",
+            f"- **{'Links' if en else '链接'}**: [abs]({paper['links']['abs']}) · [PDF]({paper['links']['pdf']})",
             "",
             truncate(latex_to_text(paper.get("abstract", "")), 1100),
             "",
@@ -2216,26 +2343,33 @@ def cmd_test_email(args: argparse.Namespace) -> dict:
     cfg, _ = load_config(args.config)
     recipients = [item.strip() for item in (args.to or "").split(",") if item.strip()] or cfg["email"]["to"]
     username, password = resolve_credentials(cfg)
-    topics = "\n".join(f"- {topic['name']}" for topic in cfg["topics"])
-    text = (
-        "my-arxiv-digest 配置测试\n\n"
-        f"收件人：{', '.join(recipients)}\n"
-        f"主题数：{len(cfg['topics'])}\n"
-        f"类别：{', '.join(cfg['arxiv']['categories'])}\n\n"
-        f"{topics}\n\n"
-        "如果你收到这封邮件，SMTP 配置可用。\n"
-    )
-    page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>{CSS}</style></head>
-<body><div class="wrap"><div class="header"><div class="eyebrow">ArXiv Digest</div>
-<h1>配置测试</h1><p>SMTP 连接与邮件渲染正常。</p></div>
-<div class="paper"><h3>收件人：{html_escape(', '.join(recipients))}</h3>
-<p class="abstract">主题：{html_escape(', '.join(t['name'] for t in cfg['topics']))}</p>
-<p class="abstract">类别：{html_escape(', '.join(cfg['arxiv']['categories']))}</p></div>
-<div class="footer">由 my-arxiv-digest 生成</div></div></body></html>"""
+    en = cfg["digest"]["language"] == "en"
+    title = "Configuration test" if en else "配置测试"
+    topic_names = [_topic_text(topic["name"], cfg) for topic in cfg["topics"]]
+    recipient_line = ("Recipients: " if en else "收件人：") + ", ".join(recipients)
+    topic_line = ("Topics: " if en else "主题：") + ", ".join(topic_names)
+    category_line = ("Categories: " if en else "类别：") + ", ".join(cfg["arxiv"]["categories"])
+    text = "\n".join([
+        f"my-arxiv-digest {title}", "",
+        recipient_line,
+        f"Topics: {len(topic_names)}" if en else f"主题数：{len(topic_names)}",
+        category_line, "",
+        *(f"- {name}" for name in topic_names), "",
+        "If you received this message, your SMTP settings work." if en else
+        "如果你收到这封邮件，SMTP 配置可用。",
+        "",
+    ])
+    page = f"""<!doctype html><html lang="{'en' if en else 'zh-CN'}"><head><meta charset="utf-8"><style>{CSS}</style></head>
+<body><div class="wrap"><div class="header"><div class="eyebrow">{_digest_title(cfg)}</div>
+<h1>{title}</h1><p>{'SMTP delivery and email rendering work.' if en else 'SMTP 连接与邮件渲染正常。'}</p></div>
+<div class="paper"><h3>{html_escape(recipient_line)}</h3>
+<p class="abstract">{html_escape(topic_line)}</p>
+<p class="abstract">{html_escape(category_line)}</p></div>
+<div class="footer">{'Generated by my-arxiv-digest' if en else '由 my-arxiv-digest 生成'}</div></div></body></html>"""
     result = {
         "recipients": recipients,
         "credentials": bool(username and password),
-        "subject": "arXiv 日报 · 配置测试",
+        "subject": f"{_subject_prefix(cfg)} · {title}",
     }
     if args.dry_run:
         result["status"] = "dry_run"
@@ -2363,6 +2497,7 @@ def cmd_status(args: argparse.Namespace) -> dict:
         sent = read_json(issue_directory(cfg, latest) / "sent.json", None)
     status = {
         "config": str(config_path),
+        "language": cfg["digest"]["language"],
         "topics": [{"name": topic["name"], "keywords": len(topic["keywords"])} for topic in cfg["topics"]],
         "categories": cfg["arxiv"]["categories"],
         "email": {

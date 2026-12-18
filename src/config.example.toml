@@ -9,7 +9,7 @@ watch_authors = []
 
 [digest]
 timezone = "Asia/Shanghai"
-language = "zh"              # zh | en (labels and reasons; paper titles stay English)
+language = "auto"            # en | zh | auto (English on English systems, Chinese otherwise)
 window_hours = 72            # 3-day overlap catches late-indexed papers; seen.json drops repeats
 announce_hour = 10           # used to label the issue and to pick the window
 max_papers = 1000            # send every paper that passes min_score
@@ -48,7 +48,7 @@ username_env = "MAILJET_API_KEY"
 password_env = "MAILJET_SECRET_KEY"
 env_file = "~/.config/my-arxiv-digest/env"
 keychain_service = "my-arxiv-digest"
-subject_prefix = "arXiv 日报"
+# subject_prefix = "My arXiv feed"  # omit for the default in the selected language
 
 [schedule]
 time = "10:00"               # local machine time; launchd runs `run` at this time
@@ -63,6 +63,9 @@ author_cache_days = 1     # refresh arXiv author pages daily; name/filters remai
 
 # ---------------------------------------------------------------------------
 # Topic profiles
+#
+# The built-in headings and descriptions have English translations.
+# Custom text is displayed as written. Topic names identify saved selections.
 #
 # A keyword matches whole words; spaces/hyphens/underscores are equivalent.
 # Prefixes: title: (title only), abstract: (abstract only), re: (regex).

@@ -18,4 +18,4 @@ packages = ["my_arxiv_digest"]
 package-dir = {my_arxiv_digest = "src"}
 
 [tool.setuptools.package-data]
-my_arxiv_digest = ["config.example.toml"]
+my_arxiv_digest = ["config.example.toml", "topics.en.toml"]

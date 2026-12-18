@@ -1,0 +1,25 @@
+# Translate only exact matches for the built-in headings and descriptions.
+
+"关注作者" = "Followed authors"
+"关注作者的新论文；不要求关键词命中，优先展示。" = "Papers by authors you follow appear first, even without a keyword match."
+
+"GW / BSE / RPA 与低标度电子结构" = "GW, BSE, RPA and low-scaling electronic structure methods"
+"准粒子能带、自能、介电屏蔽、Bethe-Salpeter 方程（BSE）与激子激发态、低标度多体方法；不包括引力波（GW）等缩写碰撞。" = "Quasiparticle bands, self-energies, dielectric screening, the Bethe–Salpeter equation (BSE), excitons and low-scaling many-body methods. The filters exclude unrelated uses of these acronyms, such as GW for gravitational waves."
+
+"强关联与量子嵌入：DMFT / DMET / DMRG" = "Strong correlations and quantum embedding with DMFT, DMET and DMRG"
+"强关联电子体系、Hubbard/Mott 物理、量子嵌入与杂质模型；动力学平均场（DMFT）、密度矩阵嵌入（DMET）、密度矩阵重整化群（DMRG）及其与 DFT/GW 的结合。" = "Strongly correlated electrons, Hubbard and Mott physics, quantum embedding and impurity models. Methods include dynamical mean-field theory (DMFT), density matrix embedding theory (DMET) and the density matrix renormalization group (DMRG), including combinations with DFT or GW."
+
+"含时密度泛函（TDDFT）" = "Time-dependent density functional theory (TDDFT)"
+"含时密度泛函理论（TDDFT）、线性响应与实时传播、激发能、光吸收和激发态动力学；包括 TDDFT 与 BSE/多体方法的对比，不包括普通基态泛函的数值实现。" = "Linear response, real-time propagation, excitation energies, optical absorption and excited-state dynamics in TDDFT. This topic includes comparisons with the BSE and other many-body methods and excludes implementations of ground-state functionals alone."
+
+"电子-声子耦合、极化子与谱函数" = "Electron–phonon coupling, polarons and spectral functions"
+"电子-声子相互作用、极化子、温度依赖能带与谱函数、载流子输运和超导配对机制。" = "Electron–phonon interactions, polarons, temperature-dependent band structures and spectral functions, carrier transport and superconducting pairing mechanisms."
+
+"数值原子轨道、全电子与 FHI-aims" = "Numerical atomic orbitals, all-electron methods and FHI-aims"
+"NAO/高斯/平面波基组、全电子与赝势方法、低标度算法、FHI-aims 及相关软件实现。" = "Numerical atomic orbitals, Gaussian and plane-wave basis sets, all-electron and pseudopotential methods, low-scaling algorithms, FHI-aims and related software."
+
+"机器学习与电子结构" = "Machine learning and electronic structure"
+"机器学习势、等变神经网络、基础模型，以及用 ML 加速电子结构、自能和泛函计算。" = "Machine learning potentials, equivariant neural networks, foundation models and machine learning methods for accelerating electronic structure, self-energy and density functional calculations."
+
+"二维材料、铁电与卤化物" = "Two-dimensional materials, ferroelectrics and halides"
+"二维材料、莫尔超晶格、铁电/极性材料、卤化物钙钛矿及表界面电子结构。" = "Two-dimensional materials, moiré superlattices, ferroelectric and polar materials, halide perovskites and the electronic structure of surfaces and interfaces."

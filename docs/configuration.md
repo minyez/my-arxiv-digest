@@ -33,6 +33,21 @@ printf '%s\n%s\n' "$MAILJET_API_KEY" "$MAILJET_SECRET_KEY" \
 
 The program checks environment variables first, then `email.env_file`, then Keychain. The file uses one `KEY=value` pair per line and accepts an optional `export` prefix and quotes.
 
+## Digest language
+
+Set `language` in the existing `[digest]` section. Choose `"en"` for English or `"zh"` for Chinese. Either setting takes precedence over the system language. To follow the system, omit the field or use the default shown here.
+
+```toml
+[digest]
+language = "auto"
+```
+
+On macOS, the program checks the first entry in Preferred Languages, including when launchd runs the job. If that setting is unavailable or the program runs on another platform, it checks `LC_ALL`, `LC_MESSAGES`, `LANGUAGE` and `LANG` in that order, then the system locale. An English language code such as `en-US` or `en_GB.UTF-8` selects English. All other values, including an unknown language, select Chinese.
+
+Run `arxiv-digest status` to check the effective `language`. It applies to the e-mail subject, plain text and HTML, match explanations, `candidates.md` and the test e-mail. The program translates the bundled topic headings and descriptions. It preserves custom text, paper titles, abstracts and the topic identifiers in saved issues.
+
+To preview a saved issue after changing the language, run `arxiv-digest render --date YYYY-MM-DD`. This regenerates the two digest files locally. The candidate list is written during `collect`.
+
 ## Topic syntax
 
 Each `[[topics]]` block defines one topic.
@@ -140,7 +155,7 @@ Without `--date`, the window ends at the current time. Before `digest.announce_h
 
 Saturday and Sunday mornings in Beijing usually have no new listing. Monday morning carries the Thursday–Friday batch, and Tuesday morning carries the Friday–Monday batch.
 
-The Atom API's `submittedDate` filter misses replacements of older papers. For today's issue, the collector also reads `https://rss.arxiv.org/rss/<category>`, keeps `replace` and `replace-cross` entries, requests the metadata by arXiv ID and marks each revision as `修订`. A revision is dropped when `seen.json` already records the same version.
+The Atom API's `submittedDate` filter misses replacements of older papers. For today's issue, the collector also reads `https://rss.arxiv.org/rss/<category>`, keeps `replace` and `replace-cross` entries, requests the metadata by arXiv ID and marks each revision as `Revised` or `修订`. A revision is dropped when `seen.json` already records the same version.
 
 If the Atom API fails for today's issue (403, timeout, malformed response), the collector falls back to the per-category RSS listing and notes the fallback in the digest. Historical `collect --date` runs do not fall back, because RSS only contains the current announcement.
 
