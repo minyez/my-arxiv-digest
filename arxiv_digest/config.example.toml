@@ -1,0 +1,200 @@
+# my-arxiv-digest configuration
+#
+# Run `arxiv-digest init` to copy this file to ~/.config/my-arxiv-digest/config.toml.
+# Edit that copy to set your topics, sender and recipients.
+
+# Static followed authors. Use `arxiv-digest authors` to manage the separate file.
+# Example: ["Xinguo Ren", "Hong Jiang"].
+watch_authors = []
+
+[digest]
+timezone = "Asia/Shanghai"
+language = "zh"              # zh | en (labels and reasons; paper titles stay English)
+window_hours = 72            # 3-day overlap catches late-indexed papers; seen.json drops repeats
+announce_hour = 10           # used to label the issue and to pick the window
+max_papers = 1000            # send every paper that passes min_score
+max_per_topic = 1000         # no per-topic cap; send all matched papers
+max_candidates = 1000        # keep all matched candidates for review
+min_score = 3                # title hit = 4, abstract hit = 1, author hit = +5
+send_empty = true            # send a short "no relevant papers" mail instead of silence
+empty_retry_attempts = 0     # no retry: 10:00 is the fixed delivery time
+output_dir = "~/.local/share/my-arxiv-digest/issues"
+state_dir = "~/.local/state/my-arxiv-digest"
+
+[arxiv]
+# Keep this list focused. A broad category costs API pages and adds noise.
+categories = [
+  "cond-mat.mtrl-sci",
+  "cond-mat.str-el",
+  "cond-mat.mes-hall",
+  "cond-mat.supr-con",
+  "physics.comp-ph",
+  "physics.chem-ph",
+]
+max_results = 1000
+page_size = 200
+request_delay = 3.0
+
+[email]
+enabled = true
+host = "in-v3.mailjet.com"
+port = 587
+starttls = true
+ssl = false
+from = "arXiv Digest <digest@example.org>"  # replace with your verified sender
+to = []                                    # e.g. ["reader@example.org"]
+# Credentials are read from the environment, then from env_file, then Keychain.
+username_env = "MAILJET_API_KEY"
+password_env = "MAILJET_SECRET_KEY"
+env_file = "~/.config/my-arxiv-digest/env"
+keychain_service = "my-arxiv-digest"
+subject_prefix = "arXiv 日报"
+
+[schedule]
+time = "10:00"               # local machine time; launchd runs `run` at this time
+
+[follow]
+file = "~/.config/my-arxiv-digest/authors.txt"
+topic_name = "关注作者"
+description = "关注作者的新论文；不要求关键词命中，优先展示。"
+min_score = 5.0
+max_per_topic = 1000
+author_cache_days = 1     # refresh arXiv author pages daily; name/filters remain the fallback
+
+# ---------------------------------------------------------------------------
+# Topic profiles
+#
+# A keyword matches whole words; spaces/hyphens/underscores are equivalent.
+# Prefixes: title: (title only), abstract: (abstract only), re: (regex).
+# A paper is a candidate when its best topic score reaches min_score.
+# `description` describes the topic in the e-mail and the candidate list.
+# ---------------------------------------------------------------------------
+
+[[topics]]
+name = "GW / BSE / RPA 与低标度电子结构"
+description = "准粒子能带、自能、介电屏蔽、Bethe-Salpeter 方程（BSE）与激子激发态、低标度多体方法；不包括引力波（GW）等缩写碰撞。"
+keywords = [
+  "GW", "G0W0", "GW approximation", "quasiparticle", "quasi-particle",
+  "self-energy", "self energy", "Bethe-Salpeter", "Bethe Salpeter", "BSE",
+  "RPA", "random phase approximation", "screened Coulomb",
+  "dielectric function", "spectral function", "vertex correction",
+  "low-scaling", "low scaling", "numerical atomic orbital",
+  "resolution of identity", "imaginary frequency", "plasmon",
+  "exciton", "excitons", "excitonic", "electron-hole interaction", "photoemission",
+]
+exclude = [
+  "gravitational wave", "LIGO", "geographically weighted",
+  "genome-wide association", "robotic process automation",
+  "Bombay Stock Exchange", "bovine spongiform",
+]
+min_score = 3
+
+[[topics]]
+name = "强关联与量子嵌入：DMFT / DMET / DMRG"
+description = "强关联电子体系、Hubbard/Mott 物理、量子嵌入与杂质模型；动力学平均场（DMFT）、密度矩阵嵌入（DMET）、密度矩阵重整化群（DMRG）及其与 DFT/GW 的结合。"
+keywords = [
+  "DMFT", "DMET", "DMRG",
+  "dynamical mean-field",
+  "density matrix embedding",
+  "density matrix renormalization group",
+  "quantum embedding",
+  "impurity solver", "impurity model",
+  "tensor network", "matrix product state",
+  "numerical renormalization group",
+  "continuous-time quantum Monte Carlo", "CTQMC",
+  "slave boson",
+  "Hubbard model", "Mott", "strongly correlated", "strong correlation",
+  "abstract:Kondo", "abstract:heavy fermion",
+]
+exclude = [
+  "quantum computing", "quantum computer", "quantum circuit",
+  "quantum algorithm", "qubit", "qubits",
+  "variational quantum eigensolver", "quantum diagonalization",
+  "associative memory", "Hopfield", "QUBO",
+  "quadratic unconstrained binary optimization",
+]
+min_score = 3
+max_per_topic = 1000
+
+[[topics]]
+name = "含时密度泛函（TDDFT）"
+description = "含时密度泛函理论（TDDFT）、线性响应与实时传播、激发能、光吸收和激发态动力学；包括 TDDFT 与 BSE/多体方法的对比，不包括普通基态泛函的数值实现。"
+keywords = [
+  "TDDFT",
+  "time-dependent density functional",
+  "time-dependent Kohn-Sham",
+  "Casida", "Tamm-Dancoff",
+  "excitation energy", "excitation energies",
+  "optical absorption", "photoabsorption",
+  "oscillator strength",
+  "nonadiabatic dynamics", "non-adiabatic dynamics",
+  "nonadiabatic molecular dynamics",
+  "charge-transfer excitation",
+  "real-time propagation",
+]
+min_score = 3
+max_per_topic = 1000
+
+[[topics]]
+name = "电子-声子耦合、极化子与谱函数"
+description = "电子-声子相互作用、极化子、温度依赖能带与谱函数、载流子输运和超导配对机制。"
+keywords = [
+  "electron-phonon", "electron phonon", "electron-phonon coupling",
+  "phonon-mediated", "polaron", "Fröhlich", "Frohlich",
+  "deformation potential", "Eliashberg", "zero-point renormalization",
+  "zero point renormalization", "temperature-dependent band gap",
+  "band-gap renormalization", "spectral function", "carrier mobility",
+  "electron-lattice", "small polaron", "large polaron",
+  "superconducting gap", "McMillan", "Allen-Dynes",
+]
+min_score = 3
+max_per_topic = 1000
+
+[[topics]]
+name = "数值原子轨道、全电子与 FHI-aims"
+description = "NAO/高斯/平面波基组、全电子与赝势方法、低标度算法、FHI-aims 及相关软件实现。"
+keywords = [
+  "FHI-aims", "FHI aims", "numerical atomic orbital",
+  "numerical atomic orbitals", "NAO", "all-electron", "all electron",
+  "pseudopotential", "basis set", "Gaussian basis", "linear scaling",
+  "linear-scaling", "order-N", "localized orbital", "atomic orbital",
+  "PAW", "projector augmented wave",
+]
+min_score = 3
+max_per_topic = 1000
+
+[[topics]]
+name = "机器学习与电子结构"
+description = "机器学习势、等变神经网络、基础模型，以及用 ML 加速电子结构、自能和泛函计算。"
+keywords = [
+  "machine learning", "machine-learned", "neural network", "equivariant",
+  "graph neural network", "message passing", "foundation model",
+  "interatomic potential", "MLIP", "machine learning potential",
+  "surrogate model", "active learning", "Gaussian process", "self-energy",
+  "exchange-correlation functional", "density functional", "deep learning",
+  "symbolic regression", "uncertainty quantification",
+]
+exclude = [
+  "natural language", "computer vision", "image classification",
+  "speech recognition", "recommendation system", "object detection",
+  "image segmentation", "language model", "vision transformer",
+  "neural-network quantum state", "neural network quantum state",
+  "quantum spin liquid", "variational Monte Carlo",
+]
+min_score = 4
+max_per_topic = 1000
+
+[[topics]]
+name = "二维材料、铁电与卤化物"
+description = "二维材料、莫尔超晶格、铁电/极性材料、卤化物钙钛矿及表界面电子结构。"
+keywords = [
+  "two-dimensional", "2D material", "2D materials", "monolayer",
+  "transition metal dichalcogenide", "transition metal dichalcogenides",
+  "TMD", "TMDC", "TMDCs", "MoS2", "MoSe2", "WS2", "WSe2",
+  "graphene", "hexagonal boron nitride", "hBN", "moiré", "moire",
+  "ferroelectric", "halide perovskite", "lead halide", "oxide interface",
+  "van der Waals", "heterostructure", "polar metal", "surface state",
+]
+exclude = ["2D image", "2D video", "2D game", "two-dimensional image"]
+min_score = 3
+max_per_topic = 1000

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "my-arxiv-digest"
+version = "1.0"
+description = "Select arXiv papers by topic and author and deliver a daily e-mail digest"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+arxiv-digest = "arxiv_digest.cli:main"
+
+[tool.setuptools]
+packages = ["arxiv_digest"]
+
+[tool.setuptools.package-data]
+arxiv_digest = ["config.example.toml"]
