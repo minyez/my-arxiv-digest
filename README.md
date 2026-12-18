@@ -11,16 +11,16 @@ python3 -m pip install .
 arxiv-digest --help
 ```
 
-You can also run `python3 -m arxiv_digest` from the project root without installing anything. To run the checkout directly from any directory, link the executable into a directory on your `PATH`.
+You can also run the installed package with `python3 -m my_arxiv_digest`. To use the checkout without installing it, run `python3 -m src` from the project root or link the executable into a directory on your `PATH`.
 
 ```bash
 mkdir -p ~/.local/bin
-ln -s "$PWD/arxiv_digest/cli.py" ~/.local/bin/arxiv-digest
+ln -s "$PWD/src/cli.py" ~/.local/bin/arxiv-digest
 ```
 
 ## First run
 
-If you already have `~/.config/my-arxiv-digest/config.toml`, start with `arxiv-digest status`. For a new installation, run `arxiv-digest init` to copy the [bundled template](arxiv_digest/config.example.toml) to that path. Use the [configuration reference](#configuration-reference) to adjust the topics and arXiv categories in your copy.
+If you already have `~/.config/my-arxiv-digest/config.toml`, start with `arxiv-digest status`. For a new installation, run `arxiv-digest init` to copy the [bundled template](src/config.example.toml) to that path. Use the [configuration reference](#configuration-reference) to adjust the topics and arXiv categories in your copy.
 
 ```bash
 arxiv-digest run --dry-run
@@ -59,7 +59,7 @@ Use `arxiv-digest send` to deliver this selection. Both `collect` and `run` rege
 
 ## Configuration reference
 
-Use `--config PATH` to select a TOML file. Otherwise the CLI uses the path in `ARXIV_DIGEST_CONFIG` if set, or `~/.config/my-arxiv-digest/config.toml`. The tables show the defaults for omitted fields and indicate where the [template copied by `init`](arxiv_digest/config.example.toml) overrides them.
+Use `--config PATH` to select a TOML file. Otherwise the CLI uses the path in `ARXIV_DIGEST_CONFIG` if set, or `~/.config/my-arxiv-digest/config.toml`. The tables show the defaults for omitted fields and indicate where the [template copied by `init`](src/config.example.toml) overrides them.
 
 ### Example configuration
 

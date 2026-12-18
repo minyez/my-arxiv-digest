@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from arxiv_digest import cli
+from src import cli
 
 
 class CommandLineTests(unittest.TestCase):

@@ -11,10 +11,11 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-arxiv-digest = "arxiv_digest.cli:main"
+arxiv-digest = "my_arxiv_digest.cli:main"
 
 [tool.setuptools]
-packages = ["arxiv_digest"]
+packages = ["my_arxiv_digest"]
+package-dir = {my_arxiv_digest = "src"}
 
 [tool.setuptools.package-data]
-arxiv_digest = ["config.example.toml"]
+my_arxiv_digest = ["config.example.toml"]

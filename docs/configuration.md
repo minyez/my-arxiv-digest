@@ -15,7 +15,7 @@
 
 ## First-time setup
 
-Run `arxiv-digest init` only if you need a new configuration. It copies the [bundled example](../arxiv_digest/config.example.toml) and refuses to overwrite an existing file unless you pass `--force`. Set your topics, SMTP sender and recipient list before enabling scheduled delivery.
+Run `arxiv-digest init` only if you need a new configuration. It copies the [bundled example](../src/config.example.toml) and refuses to overwrite an existing file unless you pass `--force`. Set your topics, SMTP sender and recipient list before enabling scheduled delivery.
 
 ```bash
 arxiv-digest setup-email
@@ -173,7 +173,7 @@ arxiv-digest schedule install --time 10:00
 arxiv-digest schedule status
 ```
 
-By default, launchd uses `schedule.time` in the machine's local time zone. The job runs the current Python interpreter and `arxiv_digest/cli.py` with `--config <config> run`. All three paths are absolute. Reinstall the job after moving the project, interpreter or configuration. Use `arxiv-digest schedule remove` to stop scheduled delivery.
+By default, launchd uses `schedule.time` in the machine's local time zone. The job runs the current Python interpreter with the CLI script (`src/cli.py` in a checkout) and the arguments `--config <config> run`. All three paths are absolute. Reinstall the job after moving the project, interpreter or configuration. Use `arxiv-digest schedule remove` to stop scheduled delivery.
 
 The job does not run on installation. Check `last_run.json` and the logs in `~/.local/state/my-arxiv-digest/logs/` if the Mac was asleep at the scheduled time. Use `arxiv-digest run --date YYYY-MM-DD` to send a missed issue.
 

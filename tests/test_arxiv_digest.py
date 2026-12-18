@@ -14,7 +14,7 @@ from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from arxiv_digest import cli as ad
+from src import cli as ad
 
 
 def make_cfg(topics: list[dict] | None = None) -> dict:
